@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Caption Pop</title>
+<meta name="description" content="Auto captions with word-by-word highlights and caption-to-speech, in the browser.">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Luckiest+Guy&family=Montserrat:wght@900&family=Sora:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6f4ff;--panel:#fff;--ink:#1b1736;--mute:#6b678a;--line:#dedaf3;--acc:#e8265a;--accink:#fff;color-scheme:light;box-sizing:border-box}
+@media(prefers-color-scheme:dark){:root{--bg:#15122a;--panel:#201c3d;--ink:#eeecff;--mute:#a29ec8;--line:#352f5f;--acc:#ff4f7b;--accink:#1b0a12;color-scheme:dark}}
+*{box-sizing:inherit}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 Sora,system-ui,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+header{padding:14px 18px 4px}
+h1{font-size:20px;margin:0;font-weight:700;letter-spacing:-.01em}
+header p{margin:2px 0 0;color:var(--mute);font-size:13px}
+main{display:grid;gap:16px;padding:12px 18px 40px;max-width:1100px;margin:auto}
+.stage{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0;display:grid;justify-items:center;gap:8px}
+canvas{height:46vh;aspect-ratio:9/16;max-width:100%;border-radius:14px;background:#000;box-shadow:0 6px 24px #0005}
+.bar{display:flex;gap:10px;align-items:center;width:100%;max-width:340px}
+.bar input[type=range]{flex:1}
+.bar span{font-variant-numeric:tabular-nums;color:var(--mute);font-size:12px;min-width:84px;text-align:right}
+.panel{display:grid;gap:14px;align-content:start}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:10px}
+h2{font-size:15px;margin:0}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+label.in{display:flex;align-items:center;gap:8px}
+input,select,textarea,button{font:inherit;color:var(--ink)}
+select,input[type=text],textarea,.row input{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;width:100%}
+textarea{min-height:70px;resize:vertical}
+input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-radius:8px;background:none;padding:2px}
+input[type=range]{accent-color:var(--acc);width:100%}
+button{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;cursor:pointer}
+button.p{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.note{font-size:12px;color:var(--mute);margin:0}
+#st{min-height:1.3em;font-size:13px}
+#list{display:grid;gap:6px;max-height:300px;overflow:auto}
+#list{position:relative}.row{display:grid;grid-template-columns:64px 1fr 34px;gap:6px}.row.on input{border-color:var(--acc)}canvas{touch-action:none;cursor:ns-resize}
+.row button{padding:6px}
+.hide{display:none}
+@media(min-width:860px){
+ main{grid-template-columns:380px 1fr;align-items:start}
+ .stage{top:12px;padding:0}
+ canvas{height:min(78vh,760px)}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+ <h1>Caption Pop</h1>
+ <p>Auto captions with word-by-word highlights, plus caption-to-speech.</p>
+</header>
+<main>
+ <div class="stage">
+  <canvas id="c" width="720" height="1280"></canvas>
+  <div class="bar"><button id="pl" aria-label="Play or pause">Play</button><input id="sk" type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek"><span id="tm">0:00 / 0:00</span></div>
+  <video id="v" playsinline muted style="display:none"></video>
+ </div>
+
+ <div class="panel">
+  <section>
+   <h2>Video</h2>
+   <input id="f" type="file" accept="video/*,audio/*">
+  </section>
+
+  <section>
+   <h2>Auto captions</h2>
+   <label>Method
+    <select id="eng">
+     <option value="whisper">Whisper in browser (best accuracy, any browser)</option>
+     <option value="live">Live speech recognition (Chrome, uses speakers + mic)</option>
+     <option value="script">Paste my script and auto-time it</option>
+    </select>
+   </label>
+   <label id="wm">Whisper model
+    <select id="model">
+     <option value="Xenova/whisper-tiny">Tiny, fastest (about 40 MB)</option>
+     <option value="Xenova/whisper-base" selected>Base, balanced (about 75 MB)</option>
+     <option value="Xenova/whisper-small">Small, most accurate (about 250 MB)</option>
+    </select>
+   </label>
+   <label id="lm">Spoken language
+    <select id="lang"><option value="">Auto-detect</option><option value="en-US" data-w="english">English</option><option value="es-ES" data-w="spanish">Spanish</option><option value="fr-FR" data-w="french">French</option><option value="de-DE" data-w="german">German</option><option value="pt-BR" data-w="portuguese">Portuguese</option><option value="it-IT" data-w="italian">Italian</option><option value="ja-JP" data-w="japanese">Japanese</option><option value="ko-KR" data-w="korean">Korean</option><option value="hi-IN" data-w="hindi">Hindi</option></select>
+   </label>
+   <label id="sm" class="hide">Script<textarea id="script" placeholder="Paste what is said in the video"></textarea></label>
+   <button class="p" id="go">Make captions</button>
+   <div id="st" role="status">Add a video, then choose a method.</div>
+  </section>
+
+  <section>
+   <h2>Caption style</h2><p class="note">Drag the captions on the preview to move them.</p><label class="in"><input id="sz" type="checkbox">Show TikTok safe zone</label>
+   <div class="g2">
+    <label>Look<select id="style"><option value="pop">Pop highlight</option><option value="box">Highlight box</option><option value="karaoke">Karaoke fill</option><option value="hormozi">Bold color cycle</option><option value="glow">Neon glow</option><option value="clean">Clean</option></select></label>
+    <label>Font<select id="font"><option value="pop">Montserrat Black</option><option value="anton">Anton</option><option value="bebas">Bebas Neue</option><option value="luck">Luckiest Guy</option><option value="sys">System bold</option></select></label>
+   </div>
+   <label>Size<input id="size" type="range" min="30" max="110" value="64"></label>
+   <label>Height on screen<input id="pos" type="range" min="15" max="92" value="66"></label>
+   <label>Words per line<input id="wpl" type="range" min="1" max="6" value="3"></label><label>Outline thickness<input id="ow" type="range" min="0" max="35" value="20"></label><label>Caption timing offset (seconds)<input id="off" type="range" min="-1" max="1" step="0.05" value="0"></label>
+   <div class="g2">
+    <label class="in"><input id="tc" type="color" value="#ffffff">Text</label>
+    <label class="in"><input id="hi" type="color" value="#ffe14a">Highlight</label>
+   </div>
+   <div class="g2">
+    <label class="in"><input id="up" type="checkbox" checked>Uppercase</label>
+    <label>Video fit<select id="fit"><option value="fill">Fill screen</option><option value="fit">Fit inside</option></select></label>
+   </div>
+  </section>
+
+  <section>
+   <h2>Caption to speech</h2>
+   <label class="in"><input id="tts" type="checkbox">Read the captions aloud while playing</label>
+   <label class="in"><input id="mute" type="checkbox" checked>Mute the original audio</label>
+   <label class="in"><input id="fitr" type="checkbox" checked>Speed up the voice to match caption timing</label>
+   <label>Voice<select id="voice"></select></label>
+   <label>Voice effect
+    <select id="fx"><option value="normal">Normal</option><option value="chip">Chipmunk</option><option value="deep">Deep</option><option value="fast">Fast talker</option><option value="robot">Robot</option></select>
+   </label>
+   <div class="g2">
+    <label>Speed<input id="rate" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
+    <label>Pitch<input id="pitch" type="range" min="0" max="2" step="0.05" value="1"></label>
+   </div>
+   <button id="tp">Preview voice</button>
+   <p class="note">The voice plays in the editor. Browsers can’t record speech synthesis into the exported file.</p>
+  </section>
+
+  <section>
+   <h2>Edit captions</h2>
+   <div id="list"><p class="note">No captions yet. Pick a method above and press Make captions.</p></div>
+  </section>
+
+  <section>
+   <h2>Export</h2>
+   <label>Quality<select id="q"><option value="720">720×1280</option><option value="1080">1080×1920</option></select></label><button class="p" id="ex" disabled>Export captioned video</button>
+   <button id="srt" disabled>Save captions as .srt</button>
+   <p class="note">Export records in real time, so keep this tab open until it finishes.</p>
+  </section>
+ </div>
+</main>
+
+<script>
+const $=s=>document.querySelector(s),v=$('#v'),c=$('#c'),x=c.getContext('2d');
+let file,words=[],chunks=[],voices=[],spoken=-1,asr,asrKey,ar=-1,busy=false;
+const st=t=>$('#st').textContent=t;
+const FN={pop:['900','Montserrat'],anton:['400','Anton'],sys:['800','system-ui,sans-serif'],bebas:['400','Bebas Neue'],luck:['400','Luckiest Guy']};
+
+// ---- caption data ----
+function spread(tk,s,e){const L=tk.reduce((a,t)=>a+t.length+1,0);let p=s;return tk.map(t=>{const d=(e-s)*(t.length+1)/L,o={t,s:p,e:p+d};p+=d;return o})}
+function group(){
+ const n=+$('#wpl').value;chunks=[];let k;
+ for(const w of words){const l=k&&k.w[k.w.length-1];
+  if(!k||k.w.length>=n||w.s-l.e>.7||/[.!?]$/.test(l.t)){k={w:[]};chunks.push(k)}
+  k.w.push(w)}
+ chunks.forEach((k,i)=>{k.s=k.w[0].s;const nx=chunks[i+1];k.e=Math.max(k.w[k.w.length-1].e,k.s+.3);
+  if(nx)k.e=Math.min(k.e+.3,Math.max(nx.w[0].s,k.s+.2))});
+ list();
+}
+function list(){
+ const b=$('#list');b.innerHTML='';
+ $('#ex').disabled=$('#srt').disabled=!chunks.length;
+ if(!chunks.length){b.innerHTML='<p class="note">No captions yet. Pick a method above and press Make captions.</p>';return}
+ chunks.forEach(k=>{
+  const r=document.createElement('div'),a=document.createElement('button'),i=document.createElement('input');
+  r.className='row';a.textContent=k.s.toFixed(1)+'s';a.onclick=()=>{v.currentTime=k.s};
+  i.value=k.w.map(o=>o.t).join(' ');i.setAttribute('aria-label','Caption at '+k.s.toFixed(1)+' seconds');
+  i.oninput=()=>{const tk=i.value.trim().split(/\s+/).filter(Boolean);if(!tk.length)return;k.w=spread(tk,k.s,k.e);words=chunks.flatMap(q=>q.w)};
+  const d=document.createElement('button');d.textContent='×';d.setAttribute('aria-label','Delete caption');d.onclick=()=>{words=words.filter(w=>!k.w.includes(w));words.length?group():(chunks=[],list())};r.append(a,i,d);b.append(r)});
+}
+$('#wpl').oninput=()=>{if(words.length)group()};
+
+// ---- transcription ----
+async function whisper(){
+ st('Loading model…');
+ const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1');
+ const key=$('#model').value;if(asrKey!=key){const mk=d=>pipeline('automatic-speech-recognition',key,{device:d,...(d=='webgpu'?{dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}}:{}),progress_callback:p=>{if(p.status=='progress')st('Downloading model '+Math.round(p.progress)+'%')}});try{asr=await mk(navigator.gpu?'webgpu':'wasm')}catch(e){asr=await mk('wasm')}asrKey=key}
+ st('Reading audio…');
+ const ac=new AudioContext({sampleRate:16000}),ab=await ac.decodeAudioData(await file.arrayBuffer());
+ st('Transcribing… this can take a minute.');
+ const o=await asr(ab.getChannelData(0),{return_timestamps:'word',chunk_length_s:30,stride_length_s:5,...($('#lang').selectedOptions[0].dataset.w?{language:$('#lang').selectedOptions[0].dataset.w}:{})});
+ return o.chunks.map(q=>({t:q.text.trim(),s:q.timestamp[0],e:q.timestamp[1]??q.timestamp[0]+.4})).filter(q=>q.t);
+}
+function live(){return new Promise((res,rej)=>{
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R)return rej(Error('this browser has no speech recognition. Use Chrome, or pick Whisper.'));
+ const r=new R(),out=[];let t0=0;r.continuous=true;r.lang=$('#lang').value||'en-US';
+ r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal){
+  const t1=Math.max(t0+.5,v.currentTime-.3);out.push(...spread(e.results[i][0].transcript.trim().split(/\s+/),t0,t1));t0=t1}};
+ r.onerror=e=>{if(e.error!='no-speech')rej(Error(e.error))};
+ v.addEventListener('ended',()=>setTimeout(()=>{r.stop();res(out)},1200),{once:true});
+ v.currentTime=0;v.muted=false;v.play();r.start();
+ st('Listening while the video plays. Keep the speakers on and the room quiet.');
+})}
+$('#go').onclick=async()=>{
+ try{
+  const m=$('#eng').value;
+  if(!file)return st('Add a video first.');
+  if(m=='script'){
+   const tk=$('#script').value.trim().split(/\s+/).filter(Boolean);
+   if(!tk.length)return st('Paste your script first.');
+   words=spread(tk,0,v.duration||tk.length*.4);
+  }else busy=true;words=m=='live'?await live():await whisper();busy=false;
+  if(!words.length)return st('No speech found in this video.');
+  group();st('Done: '+words.length+' words. Press play to preview.');
+ }catch(e){busy=false;st('Couldn’t make captions: '+(e.message||e))}
+};
+$('#eng').onchange=()=>{const m=$('#eng').value;$('#wm').classList.toggle('hide',m!='whisper');$('#lm').classList.toggle('hide',m=='script');$('#sm').classList.toggle('hide',m!='script')};
+
+// ---- drawing ----
+function fontStr(s){const f=FN[$('#font').value];return f[0]+' '+s+'px '+f[1]}
+$('#font').onchange=()=>document.fonts.load(fontStr(40));
+function cap(t){
+ const k=chunks.find(q=>t>=q.s&&t<q.e);if(!k)return;
+ const W=c.width,H=c.height,K=W/720,fs=+$('#size').value*K,style=$('#style').value,up=$('#up').checked,hi=$('#hi').value,tc=$('#tc').value;
+ const txt=o=>up?o.t.toUpperCase():o.t,sp=fs*.28;
+ x.font=fontStr(fs);x.textBaseline='middle';x.textAlign='left';x.lineJoin='round';
+ const lines=[[]],lw=[0];
+ for(const o of k.w){o.m=x.measureText(txt(o)).width;let i=lines.length-1;
+  if(lw[i]+o.m>W*.86&&lines[i].length){lines.push([]);lw.push(0);i++}
+  lines[i].push(o);lw[i]+=o.m+sp}
+ let ai=-1;k.w.forEach((o,i)=>{if(t>=o.s)ai=i});
+ const y0=H*$('#pos').value/100,lh=fs*1.25;
+ lines.forEach((ln,li)=>{
+  let px=(W-(lw[li]-sp))/2;const y=y0+(li-(lines.length-1)/2)*lh;
+  for(const o of ln){
+   const idx=k.w.indexOf(o),act=idx==ai,past=idx<=ai;
+   let s=1;if(act&&style!='clean')s=1+.22*Math.max(0,1-(t-o.s)/.18);
+   let col=tc;if((style=='pop'||style=='glow')&&act)col=hi;if(style=='hormozi'&&act)col=['#35e06b','#ffe14a','#ff4f4f'][idx%3];if(style=='karaoke'&&past)col=hi;if(style=='box'&&act)col='#111';
+   x.save();x.translate(px+o.m/2,y);x.scale(s,s);
+   if(style=='box'&&act){x.fillStyle=hi;x.beginPath();x.roundRect(-o.m/2-fs*.18,-fs*.62,o.m+fs*.36,fs*1.24,fs*.22);x.fill()}
+   else{x.lineWidth=fs*$('#ow').value/100;x.strokeStyle='#000';x.strokeText(txt(o),-o.m/2,0)}
+   x.fillStyle=col;if(style=='glow'&&act){x.shadowColor=hi;x.shadowBlur=fs*.5}x.fillText(txt(o),-o.m/2,0);x.restore();px+=o.m+sp}
+ });
+}
+function zone(W,H){x.save();x.strokeStyle='#fff9';x.setLineDash([12,10]);x.lineWidth=3;x.strokeRect(W*.05,H*.1,W*.76,H*.62);x.restore()}
+function draw(){
+ const t=v.currentTime+ +$('#off').value,W=c.width,H=c.height;x.fillStyle='#000';x.fillRect(0,0,W,H);
+ if(v.videoWidth){
+  const r=($('#fit').value=='fit'?Math.min:Math.max)(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*r,h=v.videoHeight*r;
+  x.drawImage(v,(W-w)/2,(H-h)/2,w,h);
+ }else{x.fillStyle='#8a86a8';x.font='600 30px Sora,sans-serif';x.textAlign='center';x.fillText('Add a video to start',W/2,H/2)}
+ cap(t);tts(t);if(!rec&&$('#sz').checked)zone(W,H);ui(v.currentTime);requestAnimationFrame(draw);
+}
+
+// ---- transport ----
+const mm=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+function hl(t){const i=chunks.findIndex(q=>t>=q.s&&t<q.e);if(i==ar)return;ar=i;const L=$('#list');[...L.children].forEach((e,j)=>e.classList.toggle('on',j==i));const e=L.children[i];if(e&&!v.paused)L.scrollTop=e.offsetTop-L.clientHeight/2}
+function ui(t){
+ if(!v.duration)return;
+ if(document.activeElement!==$('#sk'))$('#sk').value=t/v.duration;
+ $('#tm').textContent=mm(t)+' / '+mm(v.duration);
+ $('#pl').textContent=v.paused?'Play':'Pause';
+ if(!rec&&!busy)v.muted=$('#tts').checked&&$('#mute').checked;hl(t+ +$('#off').value);if(rec)st('Recording '+Math.round(t/v.duration*100)+'%. Keep this tab open.');
+}
+$('#f').onchange=e=>{
+ file=e.target.files[0];if(!file)return;
+ v.src=URL.createObjectURL(file);words=[];chunks=[];list();st('Video loaded. Choose a method and press Make captions.');
+ document.fonts.load(fontStr(40));
+};
+$('#pl').onclick=()=>{if(!v.src)return;v.paused?v.play():v.pause()};
+$('#sk').oninput=e=>{v.currentTime=e.target.value*v.duration};
+v.addEventListener('pause',()=>speechSynthesis.cancel());
+v.addEventListener('seeking',()=>{spoken=-1;speechSynthesis.cancel()});
+
+// ---- caption to speech ----
+function lv(){const cur=$('#voice').value;voices=speechSynthesis.getVoices();$('#voice').innerHTML=voices.map((o,i)=>'<option value="'+i+'">'+o.name+' ('+o.lang+')</option>').join('');const d=voices.findIndex(o=>o.lang.startsWith(navigator.language.slice(0,2)));$('#voice').value=cur||(d>=0?d:0)}
+speechSynthesis.onvoiceschanged=lv;lv();
+const FX={normal:[1,1],chip:[1.1,1.9],deep:[.9,.4],fast:[1.6,1],robot:[.9,.1]};
+$('#fx').onchange=()=>{[$('#rate').value,$('#pitch').value]=FX[$('#fx').value]};
+function say(text,dur){
+ const u=new SpeechSynthesisUtterance(text),vo=voices[$('#voice').value],base=+$('#rate').value;
+ if(vo){u.voice=vo;u.lang=vo.lang}
+ u.rate=$('#fitr').checked&&dur?Math.min(3,Math.max(base,base*(text.length/dur)/14)):base;
+ u.pitch=+$('#pitch').value;speechSynthesis.cancel();speechSynthesis.speak(u);
+}
+function tts(t){
+ if(rec||busy||!$('#tts').checked||v.paused)return;
+ const i=chunks.findIndex(q=>t>=q.s&&t<q.e);
+ if(i>=0&&i!==spoken){spoken=i;const k=chunks[i];say(k.w.map(o=>o.t).join(' '),k.e-k.s)}
+}
+$('#tp').onclick=()=>say('This is how your captions will sound.');
+
+// ---- export ----
+let rec=null;
+function save(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)}
+$('#ex').onclick=async()=>{
+ if(!v.duration||rec)return;
+ try{
+  busy=true;v.pause();v.currentTime=0;v.muted=false;const Q=+$('#q').value;c.width=Q;c.height=Q*16/9;await new Promise(r=>setTimeout(r,250));
+  await v.play();
+  const s=c.captureStream(30);
+  (v.captureStream||v.mozCaptureStream).call(v).getAudioTracks().forEach(a=>s.addTrack(a));
+  const mt=['video/mp4;codecs=avc1','video/webm;codecs=vp9,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m)),ch=[];
+  rec=new MediaRecorder(s,{mimeType:mt,videoBitsPerSecond:Q>720?14e6:8e6});
+  rec.ondataavailable=e=>ch.push(e.data);
+  rec.onstop=()=>{save(new Blob(ch,{type:mt}),'captioned.'+(mt.includes('mp4')?'mp4':'webm'));rec=null;busy=false;c.width=720;c.height=1280;st('Exported.')};
+  v.addEventListener('ended',()=>rec&&rec.stop(),{once:true});
+  rec.start();st('Recording in real time. Keep this tab open.');
+ }catch(e){rec=null;busy=false;c.width=720;c.height=1280;st('Couldn’t export: '+(e.message||e))}
+};
+const ts=t=>new Date(t*1000).toISOString().slice(11,23).replace('.',',');
+$('#srt').onclick=()=>save(new Blob([chunks.map((k,i)=>(i+1)+'\n'+ts(k.s)+' --> '+ts(k.e)+'\n'+k.w.map(o=>o.t).join(' ')+'\n').join('\n')]),'captions.srt');
+
+let dg=0;const py=e=>{const q=c.getBoundingClientRect();$('#pos').value=Math.min(92,Math.max(15,(e.clientY-q.top)/q.height*100));sv()};
+c.onpointerdown=e=>{dg=1;c.setPointerCapture(e.pointerId);py(e)};c.onpointermove=e=>{if(dg)py(e)};c.onpointerup=()=>{dg=0};
+document.addEventListener('keydown',e=>{const a=document.activeElement,g=a.tagName;if(g=='TEXTAREA'||g=='SELECT'||(g=='INPUT'&&a.type=='text'))return;
+ if(e.code=='Space'){e.preventDefault();$('#pl').click()}if(e.key=='ArrowLeft')v.currentTime-=1;if(e.key=='ArrowRight')v.currentTime+=1});
+const KEYS='style font size pos wpl ow off tc hi up fit sz tts mute fitr fx rate pitch model eng lang q'.split(' ');
+function sv(){try{const o={};KEYS.forEach(k=>{const e=$('#'+k);o[k]=e.type=='checkbox'?e.checked:e.value});localStorage.capPop=JSON.stringify(o)}catch(e){}}
+try{const o=JSON.parse(localStorage.capPop);KEYS.forEach(k=>{if(k in o){const e=$('#'+k);e.type=='checkbox'?e.checked=o[k]:e.value=o[k]}})}catch(e){}
+document.addEventListener('input',sv);document.addEventListener('change',sv);$('#eng').onchange();
+draw();
+</script>
+</body>
+</html>
